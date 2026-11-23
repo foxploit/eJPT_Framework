@@ -39,26 +39,53 @@ _scan_ftp() {
   if ! curl -s -u "anonymous:password" "ftp://$IP:$ftp_port/" > /dev/null 2>&1; then
     echo -e "${RED}[X]${NC} Anonymous Login failed on port $ftp_port."
     echo -e "${RED}[X] FTP $ftp_port:${NC} Anonymous login failed" >> "$eJPT_ROOT/$IP/events.log"
-    notify-send -u critical "eJPT - FTP" "Anonymous login failed on $IP:$ftp_port"
     sleep 2
     kill "$pid"
     return 1
   fi
   echo -e "${GREEN}[+]${NC} Correct Anonymous login."
+  echo -e "${GREEN}[+] FTP $ftp_port:${NC} Connected with Anonymous login." >> "$eJPT_ROOT/$IP/events.log"
   echo -e "${YELLOW}[-]${NC} Downloading FTP files..."
   wget -m "ftp://anonymous:anonymous@$IP:$ftp_port/" >/dev/null 2>&1
 
   sleep 1
-  local n_files=$(find . -type f ! -name ".listing" 2>/dev/null | wc -l)
+  local n_files=$(find "$IP" -type f ! -name ".listing" 2>/dev/null | wc -l)
   if (( n_files > 0 )); then
     echo -e "${GREEN}[+]${NC} $n_files file(s) downloaded."
+    echo -e "${GREEN}[+] FTP $ftp_port:${NC} $n_files file(s) downloades -> cat $eJPT_ROOT/$IP/events.log" >> "$eJPT_ROOT/$IP/events.log"
     xovscode .
     sleep 2
     kill "$pid"
   else
     echo -e "${RED}[X]${NC} No files where downloaded. ${YELLOW}Inspect by urself${NC} -> ftp -A -v $IP $ftp_port."
+    echo -e "${RED}[+] FTP $ftp_port:${NC} No file(s) downloaded with anonymous login." >> "$eJPT_ROOT/$IP/events.log"
+    sleep 2
+    kill "$pid"
   fi
-  # TODO Add bruteforce and password spray
+}
+
+_scan_ssh() {
+  local IP=${1:-}
+  local ssh_port=${2:-22}
+  local dir="$eJPT_ROOT/$IP/ssh"
+  local outfile="$dir/ssh-audit.txt"
+  local pid=$(echo $KITTY_PID)
+
+  mkdir -p "$dir"
+  /home/x0n3/15-Herramientas/ssh-audit/ssh-audit.py -v "$IP" -p "$ssh_port" | tee "$outfile"
+
+  {
+    echo "${GREEN}[+] SSH Version:${NC} $(grep '(gen) software:' "$outfile" | awk -F': ' '{print $2}')"
+    echo "${GREEN}[+] Fallos críticos:${NC}"
+    grep '\[fail\]' "$outfile" | awk -F' -- ' '{print $1}' | sed 's/^/    /' | sort -u
+    echo "${GREEN}[+] Fingerprints:${NC}"
+    grep '(fin)' "$outfile"
+    echo "${GREEN}[+] Notas adicionales:${NC}"
+    grep '(nfo)' "$outfile"
+  } >> "$eJPT_ROOT/$IP/events.log"
+
+  sleep 2
+  kill "$pid"
 }
 
 scan_target() {
@@ -98,11 +125,12 @@ scan_target() {
   fi
 
   echo -e "${GREEN}[+]${NC} Available ports: $ports"
-  #hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && rustscan -a "$IP" -p $ports --ulimit 5000 -- -sC -sV -oX services.xml && searchsploit --nmap services.xml' zsh]])" > /dev/null
+  # ! Deciding wether to leave or eliminate this line:
+  hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && rustscan -a $IP -p $ports --ulimit 5000 -- -sV --version-intensity 2 -T4 --min-rate 1000 -oX services.xml && paste <(xmllint --xpath \"//service/@product\" services.xml 2>/dev/null | grep -oP \"(?<=product=\\\")[^\\\"]*\") <(xmllint --xpath \"//service/@version\" services.xml 2>/dev/null | grep -oP \"(?<=version=\\\")[^\\\"]*\") && searchsploit --nmap services.xml -t' zsh]])" > /dev/null
   echo "$ports" | tr ',' '\n' | while read -r port; do
     case "$port" in
       21|2121)      echo -e "${YELLOW}[-]${NC} Scanning FTP on port $port..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP  && /home/x0n3/ciber/eJPT_Framework/recon.sh scan_ftp $IP $port' zsh]])" > /dev/null        ;;
-  #    22)           echo -e "${YELLOW}[-]${NC} Scanning SSH..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_ssh $port' zsh]])" > /dev/null        ;;
+      22)           echo -e "${YELLOW}[-]${NC} Scanning SSH..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && /home/x0n3/ciber/eJPT_Framework/recon.sh scan_ssh $IP $port' zsh]])" > /dev/null        ;;
   #    80|443|8080)  echo -e "${YELLOW}[-]${NC} Scanning HTTP/S..."    && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_http $port' zsh]])" > /dev/null       ;;
   #    445|139)      echo -e "${YELLOW}[-]${NC} Scanning SMB..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_smb $port' zsh]])" > /dev/null        ;;
   #    25|465|587)   echo -e "${YELLOW}[-]${NC} Scanning SMTP..."      && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_smtp $port' zsh]])" > /dev/null       ;;
@@ -130,6 +158,7 @@ main() {
   case "$cmd" in
     scan)  scan_target  "$@"  ;;
     scan_ftp) _scan_ftp "$@"  ;;
+    scan_ssh) _scan_ssh "$@"  ;;
     help|-h|--help) tool_help ;;
     *) echo "${RED}[X]${NC} Unknow command: $cmd"; tool_help; return 1 ;;
   esac
