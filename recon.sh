@@ -12,6 +12,8 @@ PURPLE=$'\033[0;35m'
 CYAN=$'\033[0;36m'
 NC=$'\033[0m'
 
+_current_ip()        { command cat "$IP_FILE" 2>/dev/null; }
+
 _print_banner() {
   cat << EOF
 
@@ -25,6 +27,30 @@ _print_banner() {
        ${PURPLE}developed by foxploit${NC}
 
 EOF
+}
+
+_scan_ftp() {
+  local IP="$(_current_ip)"
+  local ftp_port="${1:-}"
+
+  mkdir -p ftp && cd ftp
+
+  echo -e "${YELLOW}[-]${NC} Trying anonymous ftp login..."
+  if ! curl -s -u "anonymous:password" "ftp://$IP:$ftp_port/" > /dev/null 2>&1; then
+    echo -e "${RED}[X]${NC} Anonymous Login failed on port $ftp_port."
+    return 1
+  fi
+  echo -e "${GREEN}[+]${RC} Correct Anonymous login."
+  echo -e "${YELLOW}[-]${NC} Downloading FTP files..."
+  wget -m --no-passive "ftp://anonymous:anonymous@$IP:$ftp_port/" >/dev/null 2>&1
+
+  local n_files=$(find -type f 2>/dev/null | wc -l)
+  if (( n_files > 0 )); then
+    echo -e "${GREEN}[+]${NC} $n_files file(s) downloaded."
+  else
+    echo -e "${RED}[X]${NC} No files where downloaded. ${YELLOW}Inspect by urself${NC} -> ftp -A -v $IP $ftp_port."
+  fi
+  # TODO Add bruteforce and password spray
 }
 
 scan_target() {
@@ -60,8 +86,20 @@ scan_target() {
   fi
 
   echo -e "${GREEN}[+]${NC} Available ports: $ports"
-  hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT && rustscan -a "$IP" -p $ports --ulimit 5000 -- -sC -sV -oG services.gnmap' zsh]])" > /dev/null
-  # TODO add services Scan
+  hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && rustscan -a "$IP" -p $ports --ulimit 5000 -- -sC -sV -oX services.xml && searchsploit --nmap services.xml' zsh]])" > /dev/null
+  echo "$ports" | tr ',' '\n' | while read -r port; do
+    case "$port" in
+      21|2121)      echo -e "${YELLOW}[-]${NC} Scanning FTP..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_ftp $port' zsh]])" > /dev/null        ;;
+  #    22)           echo -e "${YELLOW}[-]${NC} Scanning SSH..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_ssh $port' zsh]])" > /dev/null        ;;
+  #    80|443|8080)  echo -e "${YELLOW}[-]${NC} Scanning HTTP/S..."    && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_http $port' zsh]])" > /dev/null       ;;
+  #    445|139)      echo -e "${YELLOW}[-]${NC} Scanning SMB..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_smb $port' zsh]])" > /dev/null        ;;
+  #    25|465|587)   echo -e "${YELLOW}[-]${NC} Scanning SMTP..."      && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_smtp $port' zsh]])" > /dev/null       ;;
+  #    1443)         echo -e "${YELLOW}[-]${NC} Scanning MSSQL..."     && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_mssql $port' zsh]])" > /dev/null      ;;
+  #    3306)         echo -e "${YELLOW}[-]${NC} Scanning MySQL..."     && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_mysql $port' zsh]])" > /dev/null      ;;
+  #    3389|5985)    echo -e "${YELLOW}[-]${NC} Scanning RDP/WinRM..." && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_rdp_winrm $port' zsh]])" > /dev/null  ;;
+  #    161)          echo -e "${YELLOW}[-]${NC} Scanning SNMP..."      && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_snmp $port' zsh]])" > /dev/null       ;;
+    esac
+  done
 }
 
 tool_help() {
@@ -69,7 +107,7 @@ tool_help() {
 ${YELLOW}Use:${NC} scan <command> [args]
 
   ${GREEN}scan <name> <ip>${NC}   Creates work space and launchs the full recon.
-  ${GREEN}help${NC}                This help.S
+  ${GREEN}help${NC}                This help.
 EOF
 }
 
