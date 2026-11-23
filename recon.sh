@@ -29,13 +29,13 @@ EOF
 
 scan_target() {
   local IP=${1:-}
-  mkdir -p "$eJPT_ROOT/$IP"
-  cd "$eJPT_ROOT/$IP"
   _print_banner
   if [[ -z "$IP" ]]; then
     echo -e "${RED}[X]${NC} You must introduce an IP. Usage: scan <ip>"
     return 1
   fi
+  mkdir -p "$eJPT_ROOT/$IP"
+  cd "$eJPT_ROOT/$IP"
   echo -e "${YELLOW}[-]${NC} Discovering open ports on machine $IP with rustscan..."
   rustscan -a "$IP" --ulimit 5000 -g > ports.txt
   local ports
