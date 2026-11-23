@@ -46,9 +46,10 @@ _scan_ftp() {
   fi
   echo -e "${GREEN}[+]${NC} Correct Anonymous login."
   echo -e "${YELLOW}[-]${NC} Downloading FTP files..."
-  wget -m --no-passive "ftp://anonymous:anonymous@$IP:$ftp_port/" >/dev/null 2>&1
+  wget -m "ftp://anonymous:anonymous@$IP:$ftp_port/" >/dev/null 2>&1
 
-  local n_files=$(find -type f 2>/dev/null | wc -l)
+  sleep 1
+  local n_files=$(find . -type f ! -name ".listing" 2>/dev/null | wc -l)
   if (( n_files > 0 )); then
     echo -e "${GREEN}[+]${NC} $n_files file(s) downloaded."
     xovscode .
