@@ -88,6 +88,24 @@ _scan_ssh() {
   kill "$pid"
 }
 
+_web_scan() {
+  local IP=${1:-}
+  local web_port=${2:-}
+  local pid=$(echo $KITTY_PID)
+
+  mkdir -p web && cd web
+  status=$(curl -s -o robots.txt -w "%{http_code}" "http://$IP:$web_port/robots.txt")
+  if [ "$status" = "200" ] && [ -s robots.txt ]; then
+    echo -e "${GREEN}[+] Found robots.txt${NC}:" >> "$eJPT_ROOT/$IP/events.log" && command cat robots.txt >> tee -a "$eJPT_ROOT/$IP/events.log"
+  else
+    echo -e "${RED}[+] robots.txt was not found.${NC}" >> "$eJPT_ROOT/$IP/events.log"
+  fi
+   feroxbuster -w /home/x0n3/15-Herramientas/00-Web/Wordlists/SecLists/Discovery/Web-Content/common.txt --scan-dir-listings --force-recursion -r -t 20 -A -C 404 -u "http://$IP:$web_port/"
+
+  sleep 2
+  kill "$pid"
+}
+
 scan_target() {
   local IP=${1:-}
   _print_banner
@@ -126,13 +144,14 @@ scan_target() {
 
   echo -e "${GREEN}[+]${NC} Available ports: $ports"
   # ! Deciding wether to leave or eliminate this line:
-  hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && rustscan -a $IP -p $ports --ulimit 5000 -- -sV --version-intensity 2 -T4 --min-rate 1000 -oX services.xml && paste <(xmllint --xpath \"//service/@product\" services.xml 2>/dev/null | grep -oP \"(?<=product=\\\")[^\\\"]*\") <(xmllint --xpath \"//service/@version\" services.xml 2>/dev/null | grep -oP \"(?<=version=\\\")[^\\\"]*\") && searchsploit --nmap services.xml -t' zsh]])" > /dev/null
+  # ! hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && rustscan -a $IP -p $ports --ulimit 5000 -- -sV --version-intensity 2 -T4 --min-rate 1000 -oX services.xml && paste <(xmllint --xpath \"//service/@product\" services.xml 2>/dev/null | grep -oP \"(?<=product=\\\")[^\\\"]*\") <(xmllint --xpath \"//service/@version\" services.xml 2>/dev/null | grep -oP \"(?<=version=\\\")[^\\\"]*\") && searchsploit --nmap services.xml -t' zsh]])" > /dev/null
   echo "$ports" | tr ',' '\n' | while read -r port; do
     case "$port" in
-      21|2121)      echo -e "${YELLOW}[-]${NC} Scanning FTP on port $port..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP  && /home/x0n3/ciber/eJPT_Framework/recon.sh scan_ftp $IP $port' zsh]])" > /dev/null        ;;
-      22)           echo -e "${YELLOW}[-]${NC} Scanning SSH..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && /home/x0n3/ciber/eJPT_Framework/recon.sh scan_ssh $IP $port' zsh]])" > /dev/null        ;;
-  #    80|443|8080)  echo -e "${YELLOW}[-]${NC} Scanning HTTP/S..."    && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_http $port' zsh]])" > /dev/null       ;;
-  #    445|139)      echo -e "${YELLOW}[-]${NC} Scanning SMB..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_smb $port' zsh]])" > /dev/null        ;;
+      21|2121)      echo -e "${YELLOW}[-]${NC} Scanning FTP on port $port..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP  && /home/x0n3/ciber/eJPT_Framework/recon.sh scan_ftp $IP $port' zsh]])" > /dev/null         ;;
+      22)           echo -e "${YELLOW}[-]${NC} Scanning SSH..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && /home/x0n3/ciber/eJPT_Framework/recon.sh scan_ssh $IP $port' zsh]])" > /dev/null                        ;;
+      #80|8080)  echo -e "${YELLOW}[-]${NC} Scanning HTTP/S..."    && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && /home/x0n3/ciber/eJPT_Framework/recon.sh web_scan $IP $port' zsh]])" > /dev/null                        ;;
+  #    443) ;;
+      445|139)      echo -e "${YELLOW}[-]${NC} Scanning SMB..."       && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && /home/x0n3/ciber/eJPT_Framework/recon.sh scan_smb $IP $port' zsh]])" > /dev/null        ;;
   #    25|465|587)   echo -e "${YELLOW}[-]${NC} Scanning SMTP..."      && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_smtp $port' zsh]])" > /dev/null       ;;
   #    1443)         echo -e "${YELLOW}[-]${NC} Scanning MSSQL..."     && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_mssql $port' zsh]])" > /dev/null      ;;
   #    3306)         echo -e "${YELLOW}[-]${NC} Scanning MySQL..."     && hyprctl dispatch "hl.dsp.exec_cmd([[kitty -e env INIT_CMD='clear && cd $eJPT_ROOT/$IP && $_scan_mysql $port' zsh]])" > /dev/null      ;;
@@ -159,6 +178,7 @@ main() {
     scan)  scan_target  "$@"  ;;
     scan_ftp) _scan_ftp "$@"  ;;
     scan_ssh) _scan_ssh "$@"  ;;
+    web_scan) _web_scan "$@"  ;;
     help|-h|--help) tool_help ;;
     *) echo "${RED}[X]${NC} Unknow command: $cmd"; tool_help; return 1 ;;
   esac
