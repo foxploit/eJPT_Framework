@@ -48,7 +48,7 @@ nmap_port_scanner()
   # Create nmap work directory
   mkdir -p "$FOLDER_ROOT/scans/nmap"
 
-  echo -e "${CYAN}[*]${NC} Scanning ports on machine..."
+  echo -e "${CYAN}[*]${NC} ${PURPLE}Scanning ports on target machine...${NC}"
 
   # Scan ports on target machine
   nmap -Pn -T4 --min-rate 1000 -p- -v -oX $xml $target >/dev/null
@@ -83,7 +83,7 @@ nmap_service_scanner()
   # Get ports from previous scanner
   local ports="$(cat $FOLDER_ROOT/ports.ejpt)"
 
-  echo -e "${CYAN}[*]${NC} Scanning services on machine..."
+  echo -e "${CYAN}[*]${NC} ${PURPLE}Scanning services on target machine...${NC}"
 
   # Scan services on target machine
   nmap -p $ports -T4 --min-rate 1000 -sV -oX $xml $target >/dev/null
@@ -105,4 +105,59 @@ nmap_service_scanner()
   fi
 
   echo "$versions" > $FOLDER_ROOT/services_versions.ejpt
+}
+
+# --- Script Bank Per Port for Port & Service Scan --- #
+
+declare -A SCRIPTS_PER_PORT=(
+  [21]="ftp-anon,ftp-bounce,ftp-syst,ftp-vsftpd-backdoor,ftp-proftpd-backdoor,ftp-vuln-cve2010-4221"
+  [22]="ssh2-enum-algos,ssh-auth-methods,ssh-hostkey"
+  [23]="telnet-encryption,telnet-ntlm-info"
+  [25]="smtp-commands,smtp-enum-users,smtp-open-relay,smtp-vuln-cve2010-4344,smtp-vuln-cve2011-1720,smtp-vuln-cve2011-1764"
+  [53]="dns-zone-transfer,dns-brute,dns-nsid,dns-recursion"
+  [80]="http-title,http-headers,http-methods,http-enum,http-robots.txt,http-server-header,http-waf-detect,http-git,http-shellshock,http-vuln-cve2017-5638,http-webdav-scan,http-wordpress-enum,http-trace"
+  [139]="smb-os-discovery,smb-protocols,smb-security-mode,smb-enum-*,smb-vuln-*,smb-double-pulsar-backdoor"
+  [161]="snmp-sysdescr,snmp-info,snmp-processes,snmp-netstat,snmp-win32-users,snmp-win32-shares,snmp-win32-software"
+  [443]="http-title,http-headers,http-methods,http-enum,http-robots.txt,http-server-header,http-waf-detect,http-git,http-shellshock,http-vuln-cve2017-5638,http-webdav-scan,http-wordpress-enum,http-trace"
+  [445]="smb-os-discovery,smb-protocols,smb-security-mode,smb-enum-*,smb-vuln-*,smb-double-pulsar-backdoor"
+  [1433]="ms-sql-info,ms-sql-empty-password,ms-sql-config,ms-sql-tables"
+  [1521]="oracle-sid-brute,oracle-tns-version"
+  [3306]="mysql-info,mysql-empty-password,mysql-enum,mysql-users,mysql-databases,mysql-variables,mysql-vuln-cve2012-2122"
+  [3389]="rdp-enum-encryption,rdp-ntlm-info,rdp-vuln-ms12-020"
+  [5432]="pgsql-brute"
+  [5900]="vnc-info,realvnc-auth-bypass"
+  [8080]="http-title,http-headers,http-methods,http-enum,http-robots.txt,http-server-header,http-waf-detect,http-git,http-shellshock,http-vuln-cve2017-5638,http-webdav-scan,http-wordpress-enum,http-trace"
+)
+
+nmap_script_per_service_scan()
+{
+  # Target IP
+  local target="${1:-}"
+  # Get ports from previous scanner
+  local ports="$(cat $FOLDER_ROOT/ports.ejpt)"
+  # Individual port and its scripts
+  local port scripts xml
+
+  echo -e "${CYAN}[*]${NC} ${PRUPLE}Scanning each port with nmap scripts on target machine...${NC}"
+
+  for port in ${ports//,/ }; do
+    scripts="${SCRIPTS_PER_PORT[$port]:-}"
+
+    if [[ -z $scripts ]]; then
+      echo -e "${CYAN} ├─ ${NC}${ORANGE}[$port]${NC} No scripts were asigned."
+      continue
+    fi
+
+    xml="$FOLDER_ROOT/scans/nmap/script_${port}.xml"
+
+    echo -e "${CYAN} ├─ ${NC}${ORANGE}[Port $port]${NC} Launching: $scripts"
+    echo -e "${CYAN}     ==================== ${NC}"
+
+    nmap -p "$port" --script "$scripts" -T4 --min-rate 1000 -oX "$xml" "$target" \
+      | sed "s/^/ ${CYAN}├─${NC} /"
+
+    echo -e "${CYAN}     ==================== ${NC}"
+  done
+
+  echo -e "${GREEN}[*]${NC} Script scan completado para los puertos: $ports"
 }
