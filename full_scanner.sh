@@ -1,3 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 # === VARIABLES === #
 
 # --- Fixed Variables --- #
@@ -31,3 +34,40 @@ _print_banner()
 EOF
 }
 
+# --- Nmap Scanner --- #
+
+nmap_port_scanner()
+{
+  # Target IP
+  local target="${1:-}"
+  # XML with ports info
+  local xml="scans/nmap/port_scan.xml"
+  # State, ports and open variable initialization.
+  local state ports open=""
+
+  # Create nmap work directory
+  mkdir -p "$FOLDER_ROOT/scans/nmap"
+
+  echo "${CYAN}[*]${NC} Scanning ports on machine..."
+
+  # Scan ports on target machine
+  nmap -Pn -T4 --min-rate 1000 -p- -v -oX $FOLDER_ROOT/scans/nmap/port_scan.xml $target >/dev/null
+
+  for state in filtered closed open; do
+    ports=$(xmllint --xpath "//port[state/@state='$state']/@portid" "$xml" 2>/dev/null \
+              grep -oP '\d+' | paste -sd, || true)
+    [[ -z $ports ]] && continue
+
+    echo "${CYAN} ├─ ${NC}${YELLOW}[$state]${NC} $ports" >&2
+    [[ $state == open ]] && open=$ports
+  done
+
+  if [[ -z $open ]]; then
+    echo "${RED}[*]${NC} No ports were found open. ${ORANGE}Check connection with the target.${NC}"
+  else
+    echo "${GREEN}[*]${NC} Open ports: $open"
+  fi
+}
+
+# nmap -Pn -T4 --min-rate 1000 -p- -v <target>
+# nmap -Pn -T4 --min-rate 1000 -p- -sCV --open <target>
