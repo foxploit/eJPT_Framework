@@ -41,33 +41,66 @@ nmap_port_scanner()
   # Target IP
   local target="${1:-}"
   # XML with ports info
-  local xml="scans/nmap/port_scan.xml"
+  local xml="$FOLDER_ROOT/scans/nmap/port_scan.xml"
   # State, ports and open variable initialization.
   local state ports open=""
 
   # Create nmap work directory
   mkdir -p "$FOLDER_ROOT/scans/nmap"
 
-  echo "${CYAN}[*]${NC} Scanning ports on machine..."
+  echo -e "${CYAN}[*]${NC} Scanning ports on machine..."
 
   # Scan ports on target machine
-  nmap -Pn -T4 --min-rate 1000 -p- -v -oX $FOLDER_ROOT/scans/nmap/port_scan.xml $target >/dev/null
+  nmap -Pn -T4 --min-rate 1000 -p- -v -oX $xml $target >/dev/null
 
+  # XML Parser to obtain ports status from result
   for state in filtered closed open; do
     ports=$(xmllint --xpath "//port[state/@state='$state']/@portid" "$xml" 2>/dev/null \
               grep -oP '\d+' | paste -sd, || true)
     [[ -z $ports ]] && continue
 
-    echo "${CYAN} ├─ ${NC}${YELLOW}[$state]${NC} $ports" >&2
+    echo -e "${CYAN} ├─ ${NC}${YELLOW}[$state]${NC} $ports" >&2
     [[ $state == open ]] && open=$ports
   done
 
   if [[ -z $open ]]; then
-    echo "${RED}[*]${NC} No ports were found open. ${ORANGE}Check connection with the target.${NC}"
+    echo -e "${RED}[*]${NC} No ports were found open. ${ORANGE}Check connection with the target.${NC}"
+    return 0
   else
-    echo "${GREEN}[*]${NC} Open ports: $open"
+    echo -e "${GREEN}[*]${NC} Open ports: $open"
+    echo "$ports" > $FOLDER_ROOT/ports.ejpt
   fi
 }
 
-# nmap -Pn -T4 --min-rate 1000 -p- -v <target>
-# nmap -Pn -T4 --min-rate 1000 -p- -sCV --open <target>
+# --- Nmap Service Scanner --- #
+
+nmap_service_scanner()
+{
+  # Target IP
+  local target="${1:-}"
+  # XML with services version.
+  local xml="$FOLDER_ROOT/scans/nmap/services_scan.xml"
+
+  echo -e "${CYAN}[*]${NC} Scanning services on machine..."
+
+  # Scan services on target machine
+  nmap -p $FOLDER_ROOT/ports.ejpt -T4 --min-rate 1000 -sV -oX $xml $target >/dev/null
+
+  # XML Parser to obtain services version from results
+  versions=$(xmllint --xpath '//port[state/@state="open"]/service[@product]' "$xml" 2>/dev/null \
+              | grep -oP '<service [^>]*' \
+              | sed -E 's/.*product="([^"]*)"(.*version="([^"]*)")?.*/\1 \3/; s/ +$//' \
+              | sort -u || true)
+
+  if [[ -z $versions ]]; then
+    echo -e "${RED}[*]${NC} No service versions were found."
+    return 0
+  else
+    echo -e "${GREEN}[*]${NC} Services detected:" >&2
+    while IFS= read -r line; do
+      echo -e "${CYAN} ├─ ${NC}${YELLOW}$line${NC}" >&2
+    done <<<"$versions"
+  fi
+
+  echo "$versions" > $FOLDER_ROOT/services_versions.ejpt
+}
