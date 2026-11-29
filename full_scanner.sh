@@ -5,7 +5,7 @@ set -euo pipefail
 
 # --- Fixed Variables --- #
 
-FOLDER_ROOT="~/eJPT"
+FOLDER_ROOT="$HOME/eJPT"
 GREEN=$'\033[0;32m'
 RED=$'\033[0;31m'
 YELLOW=$'\033[0;33m'
@@ -56,7 +56,7 @@ nmap_port_scanner()
   # XML Parser to obtain ports status from result
   for state in filtered closed open; do
     ports=$(xmllint --xpath "//port[state/@state='$state']/@portid" "$xml" 2>/dev/null \
-              grep -oP '\d+' | paste -sd, || true)
+            | grep -oP '\d+' | paste -sd, || true)
     [[ -z $ports ]] && continue
 
     echo -e "${CYAN} ├─ ${NC}${YELLOW}[$state]${NC} $ports" >&2
@@ -68,7 +68,7 @@ nmap_port_scanner()
     return 0
   else
     echo -e "${GREEN}[*]${NC} Open ports: $open"
-    echo "$ports" > $FOLDER_ROOT/ports.ejpt
+    echo "$open" > $FOLDER_ROOT/ports.ejpt
   fi
 }
 
@@ -80,11 +80,13 @@ nmap_service_scanner()
   local target="${1:-}"
   # XML with services version.
   local xml="$FOLDER_ROOT/scans/nmap/services_scan.xml"
+  # Get ports from previous scanner
+  local ports="$(cat $FOLDER_ROOT/ports.ejpt)"
 
   echo -e "${CYAN}[*]${NC} Scanning services on machine..."
 
   # Scan services on target machine
-  nmap -p $FOLDER_ROOT/ports.ejpt -T4 --min-rate 1000 -sV -oX $xml $target >/dev/null
+  nmap -p $ports -T4 --min-rate 1000 -sV -oX $xml $target >/dev/null
 
   # XML Parser to obtain services version from results
   versions=$(xmllint --xpath '//port[state/@state="open"]/service[@product]' "$xml" 2>/dev/null \
