@@ -452,8 +452,8 @@ scan_smb()
   echo "$anon_output" | sed "s/^/ ${CYAN}│ ${NC}/"
 
   echo -e "${CYAN}[*]${NC} Launching enum4linux -a..."
-  enum4linux -a "$target" > "$loot_dir/enum4linux.txt" 2>&1
-  echo -e "${GREEN}[*]${NC} enum4linux output saved to $loot_dir/enum4linux.txt"
+  enum4linx_output=$(enum4linux -a "$target")
+  echo "$anon_output" | sed "s/^/ ${CYAN}│ ${NC}/"
 
   readable_shares=$(echo "$anon_output" | grep -oP '^\S+\s+\K[\w$]+(?=\s+READ)' || true)
 
