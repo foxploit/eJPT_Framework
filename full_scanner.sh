@@ -165,10 +165,94 @@ nmap_script_per_service_scan()
   echo -e "${GREEN}[*]${NC} Script scan completado."
 }
 
+# === DEFAULT VARIABLES === #
+
+CREDS=""
+BRUTE_FORCE=0
+TARGET=""
+
 ftp_scan()
 {
   # Target IP
   local target="${1:-}"
+  # XML with services from previous scans result
+  local services_xml="$FOLDER_ROOT/scans/nmap/services_scan.xml"
+  # FTP port, script output, and loot directory
+  local port ftp_anon_output loot_dir
 
+  # Get FTP port from the service scan
+  port=$(xmllint --xpath '//port[state/@state="open"][service/@name="ftp"]/@portid' "$services_xml" 2>/dev/null \
+          | grep -oP '\d+' || true)
 
+  if [[ -z $port ]]; then
+    echo -e "${RED}[*]${NC} No FTP service detected."
+    return 0
+  fi
+
+  loot_dir="$FOLDER_ROOT/loot/ftp"
+
+  # Check if FTP anonymous login is available
+  ftp_anon_output=$(xmllint --xpath '//script[@id="ftp-anon"]/@output' "$FOLDER_ROOT/scans/nmap/script_${port}.xml" 2>/dev/null)
+
+  if [[ $ftp_anon_output == *"Anonymous FTP login allowed"* ]]; then
+    echo -e "${GREEN}[*]${NC} FTP Anonymous login is available."
+
+    # Download all FTP files recursively
+    mkdir -p "$loot_dir"
+    (cd "$loot_dir" && wget -m --no-passive ftp://anonymous:anonymous@"$target":"$port")
+
+    local files count=0
+    echo -e "${CYAN}[*]${NC} ${ORANGE}Loot downloaded:${NC}"
+
+    while IFS= read -r f; do
+      ((count++))
+      echo -e "${CYAN} ├─ ${NC}${ORANGE}${f#$loot_dir/}${NC}"
+      echo -e "${CYAN} │${NC}"
+      sed "s/^/ ${CYAN}│   ${NC}/" "$f"
+      echo -e "${CYAN} │${NC}"
+    done < <(find "$loot_dir" -type f ! -name ".listing")
+
+    echo -e "${GREEN}[*]${NC} Total files: $count"
+
+  else
+    echo -e "${RED}[*]${NC} FTP Anonymous login not available."
+
+    if (( BRUTE_FORCE )); then
+      echo -e "${CYAN}[*]${NC} Bruteforce mode was selected."
+
+      if [[ -z $CREDS ]]; then
+        echo -e "${CYAN}[*]${NC} Initiating bruteforce without credentials."
+        hydra -L /usr/share/metasploit-framework/data/wordlists/unix_users.txt -P /usr/share/metasploit-framework/data/wordlists/unix_passwords.txt ftp://$target:$port
+
+      elif [[ $CREDS != *:* ]]; then
+        local user=$CREDS
+        echo -e "${YELLOW}[*]${NC} Username known ($user), cracking password..." >&2
+        hydra -l $user -P /usr/share/metasploit-framework/data/wordlists/unix_passwords.txt ftp://$target:$port
+
+      else
+        local user=${CREDS%%:*}
+        local pass=${CREDS#*:}
+
+        if [[ -z $user && -z $pass ]]; then
+          echo -e "${RED}[-]${NC} --creds is empty on both sides of ':'" >&2
+          return 1
+        elif [[ -z $user ]]; then
+          echo -e "${YELLOW}[*]${NC} Password known, cracking username..." >&2
+          hydra -L /usr/share/metasploit-framework/data/wordlists/unix_users.txt -p $pass ftp://$target:$port
+        elif [[ -z $pass ]]; then
+          echo -e "${YELLOW}[*]${NC} Username known ($user), cracking password..." >&2
+          hydra -l $user -P /usr/share/metasploit-framework/data/wordlists/unix_passwords.txt ftp://$target:$port
+        else
+          echo -e "${GREEN}[*]${NC} Full credentials: $user:$pass" >&2
+          output=$(crackmapexec ftp $target -u $user -p $pass)
+          if [[ $output == *"[+]"* ]]; then
+            echo -e "${GREEN}[*]${NC} Valid FTP credentials found: $user:$pass"
+            return 0
+          else
+            echo -e "${RED}[*]${NC} Invalid credentials: $user:$pass"
+          fi
+        fi
+      fi
+    fi
+  fi
 }
