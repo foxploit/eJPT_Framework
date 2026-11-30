@@ -48,10 +48,12 @@ nmap_port_scanner()
   # Create nmap work directory
   mkdir -p "$FOLDER_ROOT/scans/nmap"
 
-  echo -e "${CYAN}[*]${NC} ${PURPLE}Scanning ports on target machine...${NC}"
-
-  # Scan ports on target machine
-  nmap -Pn -T4 --min-rate 1000 -p- -v -oX $xml $target >/dev/null
+  if [[ -s $xml ]]; then
+    echo -e "${YELLOW}[*]${NC} Port scan XML already exists, skipping nmap and reusing it." >&2
+  else
+    echo -e "${CYAN}[*]${NC} ${PURPLE}Scanning ports on target machine...${NC}"
+    nmap -Pn -T4 --min-rate 1000 -p- -v -oX "$xml" "$target" >/dev/null
+  fi
 
   # XML Parser to obtain ports status from result
   for state in filtered closed open; do
@@ -68,7 +70,7 @@ nmap_port_scanner()
     return 0
   else
     echo -e "${GREEN}[*]${NC} Open ports: $open"
-    echo "$open" > $FOLDER_ROOT/ports.ejpt
+    echo "$open" > "$FOLDER_ROOT/ports.ejpt"
   fi
 }
 
@@ -80,13 +82,16 @@ nmap_service_scanner()
   local target="${1:-}"
   # XML with services version.
   local xml="$FOLDER_ROOT/scans/nmap/services_scan.xml"
-  # Get ports from previous scanner
-  local ports="$(cat $FOLDER_ROOT/ports.ejpt)"
+  # Get ports from previous scanner, service versions parsed
+  local ports versions
+  ports="$(cat "$FOLDER_ROOT/ports.ejpt")"
 
-  echo -e "${CYAN}[*]${NC} ${PURPLE}Scanning services on target machine...${NC}"
-
-  # Scan services on target machine
-  nmap -p $ports -T4 --min-rate 1000 -sV -oX $xml $target >/dev/null
+  if [[ -s $xml ]]; then
+    echo -e "${YELLOW}[*]${NC} Service scan XML already exists, skipping nmap and reusing it." >&2
+  else
+    echo -e "${CYAN}[*]${NC} ${PURPLE}Scanning services on target machine...${NC}"
+    nmap -p "$ports" -T4 --min-rate 1000 -sV -oX "$xml" "$target" >/dev/null
+  fi
 
   # XML Parser to obtain services version from results
   versions=$(xmllint --xpath '//port[state/@state="open"]/service[@product]' "$xml" 2>/dev/null \
@@ -100,14 +105,16 @@ nmap_service_scanner()
   else
     echo -e "${GREEN}[*]${NC} Services detected:" >&2
     while IFS= read -r line; do
-      echo -e "${CYAN} ├─ ${NC}${YELLOW}$line${NC}" >&2
+      echo -e "${CYAN} │ ${NC}${YELLOW}$line${NC}" >&2
     done <<<"$versions"
   fi
 
-  echo "$versions" > $FOLDER_ROOT/services_versions.ejpt
+  echo "$versions" > "$FOLDER_ROOT/services_versions.ejpt"
 }
 
 # --- Script Bank Per Port for Port & Service Scan --- #
+
+declare -A SCRIPTS_PER_PORT=()
 
 declare -A SCRIPTS_PER_SERVICE=(
   [ftp]="ftp-anon,ftp-bounce,ftp-syst,ftp-vsftpd-backdoor,ftp-proftpd-backdoor,ftp-vuln-cve2010-4221"
@@ -151,13 +158,18 @@ nmap_script_per_service_scan()
 
     xml="$FOLDER_ROOT/scans/nmap/script_${port}.xml"
 
+    if [[ -s $xml ]]; then
+      echo -e "${CYAN} ├─ ${NC}${YELLOW}[Port $port - $service]${NC} XML already exists, skipping."
+      continue
+    fi
+
     echo -e "${CYAN} ├─ ${NC}${ORANGE}[Port $port - $service]${NC} Launching: $scripts"
-    echo -e "${CYAN}     ==================== ${NC}"
+    echo -e "${CYAN} ├───────────────────── ${NC}"
 
     nmap -p "$port" --script "$scripts" -T4 --min-rate 1000 -oX "$xml" "$target" \
       | sed "s/^/ ${CYAN}├─${NC} /"
 
-    echo -e "${CYAN}     ==================== ${NC}"
+    echo -e "${CYAN} ├───────────────────── ${NC}"
   done < <(xmllint --xpath '//port[state/@state="open"]' "$services_xml" 2>/dev/null \
             | grep -oP 'portid="\K\d+|(?<=service name=")[^"]*' \
             | paste -d: - -)
@@ -199,17 +211,15 @@ ftp_scan()
 
     # Download all FTP files recursively
     mkdir -p "$loot_dir"
-    (cd "$loot_dir" && wget -m --no-passive ftp://anonymous:anonymous@"$target":"$port")
+    (cd "$loot_dir" && wget -q -m --no-passive ftp://anonymous:anonymous@"$target":"$port")
 
     local files count=0
     echo -e "${CYAN}[*]${NC} ${ORANGE}Loot downloaded:${NC}"
 
     while IFS= read -r f; do
-      ((count++))
+      (( ++count ))
       echo -e "${CYAN} ├─ ${NC}${ORANGE}${f#$loot_dir/}${NC}"
-      echo -e "${CYAN} │${NC}"
       sed "s/^/ ${CYAN}│   ${NC}/" "$f"
-      echo -e "${CYAN} │${NC}"
     done < <(find "$loot_dir" -type f ! -name ".listing")
 
     echo -e "${GREEN}[*]${NC} Total files: $count"
@@ -352,6 +362,8 @@ EOF
   fi
 }
 
+
+
 # --- Help --- #
 
 tool_help()
@@ -411,6 +423,12 @@ scan_target()
   mkdir -p "$FOLDER_ROOT"
 
   nmap_port_scanner "$TARGET"
+
+  if [[ ! -s "$FOLDER_ROOT/ports.ejpt" ]]; then
+    echo -e "${RED}[-]${NC} No open ports to continue the scan." >&2
+    return 0
+  fi
+
   nmap_service_scanner "$TARGET"
   nmap_script_per_service_scan "$TARGET"
   ftp_scan "$TARGET"
