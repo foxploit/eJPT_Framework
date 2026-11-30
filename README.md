@@ -10,6 +10,19 @@
 
 Automated recon tool for eJPT lab/exam machines. Runs port and service discovery, launches per-service NSE scripts, and drops straight into service-specific enumeration (FTP, SSH, HTTP/S, SMB) — so you spend less time typing the same nmap/hydra/smbclient commands and more time thinking about the actual exploitation path.
 
+## Disclaimer
+
+Built with the assistance of Claude (Anthropic) — expect some rough edges and
+unpolished code; this was written to solve the initial recon step for the
+eJPT exam, not to be a production-grade or general-purpose pentesting
+framework.
+
+This tool is intended **for educational purposes and authorized security
+testing only** (eJPT lab/exam environments, your own lab, or engagements
+where you have explicit permission). Running it against systems you don't
+own or don't have written authorization to test is illegal. The author is
+not responsible for any misuse.
+
 ## What it does
 
 1. **Port scan** — full TCP port sweep (`nmap -p- -sV`), results cached to XML so re-runs don't re-scan.
