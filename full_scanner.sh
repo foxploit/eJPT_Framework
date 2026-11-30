@@ -351,3 +351,90 @@ EOF
     fi
   fi
 }
+
+# --- Help --- #
+
+tool_help()
+{
+  cat <<EOF
+Usage: ${0##*/} scan <target> [options]
+       ${0##*/} scan [options] <target>
+
+Options:
+  --creds <user[:pass]>   Known credentials (user, pass, or user:pass)
+  --brute-force           Enable bruteforce on services without valid creds
+  --verbose               Enable verbose (debug) output
+  -h, --help              Show this help
+
+Examples:
+  ${0##*/} scan 192.168.1.10
+  ${0##*/} scan 192.168.1.10 --brute-force
+  ${0##*/} scan --creds admin:admin123 192.168.1.10
+  ${0##*/} scan 192.168.1.10 --creds admin --brute-force
+EOF
+}
+
+# --- Main Scan Flow --- #
+
+scan_target()
+{
+  local VERBOSE=0
+
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      --creds=*)      CREDS=${1#*=}; shift ;;
+      --creds)        CREDS=${2:?--creds requires a value}; shift 2 ;;
+      --brute-force)  BRUTE_FORCE=1; shift ;;
+      --verbose)      VERBOSE=1; shift ;;
+      -h|--help)      tool_help; return 0 ;;
+      --)             shift; break ;;
+      --*)            echo -e "${RED}[-]${NC} Unknown option: $1" >&2; tool_help; return 1 ;;
+      *)
+        if [[ -z $TARGET ]]; then
+          TARGET=$1
+        else
+          echo -e "${RED}[-]${NC} Unexpected argument: $1" >&2; tool_help; return 1
+        fi
+        shift
+        ;;
+    esac
+  done
+
+  if [[ -z $TARGET ]]; then
+    echo -e "${RED}[-]${NC} Missing target IP." >&2
+    tool_help
+    return 1
+  fi
+
+  (( VERBOSE )) && set -x
+
+  mkdir -p "$FOLDER_ROOT"
+
+  nmap_port_scanner "$TARGET"
+  nmap_service_scanner "$TARGET"
+  nmap_script_per_service_scan "$TARGET"
+  ftp_scan "$TARGET"
+  ssh_scan "$TARGET"
+
+  (( VERBOSE )) && set +x
+
+  echo -e "${GREEN}[*]${NC} Scan completed for ${PURPLE}$TARGET${NC}."
+}
+
+# --- Entry Point --- #
+
+main()
+{
+  _print_banner
+
+  local cmd="${1:-help}"
+  (( $# > 0 )) && shift
+
+  case "$cmd" in
+    scan) scan_target "$@" ;;
+    help) tool_help ;;
+    *) echo -e "${RED}[*]${NC} Unknown command: $cmd" >&2; tool_help; return 1 ;;
+  esac
+}
+
+main "$@"
