@@ -453,7 +453,7 @@ scan_smb()
 
   echo -e "${CYAN}[*]${NC} Launching enum4linux -a..."
   enum4linx_output=$(enum4linux -a "$target")
-  echo "$anon_output" | sed "s/^/ ${CYAN}│ ${NC}/"
+  echo "$enum4linx_output" | sed "s/^/ ${CYAN}│ ${NC}/"
 
   readable_shares=$(echo "$anon_output" | grep -oP '^\S+\s+\K[\w$]+(?=\s+READ)' || true)
 
